@@ -1,3 +1,4 @@
+import { MCP_VERSION } from "../version.js";
 import { spawn, execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -54,7 +55,7 @@ export function psRun<T>(script: string, req: unknown, timeoutMs: number): Promi
       return reject(new ToolError("BACKEND_ERROR", `PowerShell helper missing: ${scriptPath} (run: npm run build)`, { script }));
     const child = spawn(PS_EXE,
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
-      { cwd: process.platform === "win32" ? (process.env.SystemRoot || "C:\\") : undefined, windowsHide: true, env: process.env });
+      { cwd: process.platform === "win32" ? (process.env.SystemRoot || "C:\\") : undefined, windowsHide: true, env: { ...process.env, CC_MCP_VERSION: MCP_VERSION } });
     let out = "", err = "", settled = false, dispatched = false;
     const settle = (fn: () => void) => { if (!settled) { settled = true; clearTimeout(timer); fn(); } };
     const timer = setTimeout(() => settle(() => {
@@ -130,7 +131,7 @@ export class PowershellBackend implements Backend {
         args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(ASSETS, "worker.ps1")],
         controlSize: Math.max(1, Number(process.env.COMPUTER_CONTROL_PS_CONTROL_POOL ?? 1)),
         perceptionSize: Math.max(1, Number(process.env.COMPUTER_CONTROL_PS_PERCEPTION_POOL ?? process.env.COMPUTER_CONTROL_PS_POOL ?? 2)),
-        env: process.env,
+        env: { ...process.env, CC_MCP_VERSION: MCP_VERSION },
         requestTimeoutMs: 45000,
         onStderr: (d) => { if (process.env.COMPUTER_CONTROL_LOG === "debug") log("debug", `[ps-worker] ${d.trimEnd()}`); },
       });

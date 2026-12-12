@@ -96,3 +96,12 @@ test("direct typing performs one SendInput without fixed sleeps", () => {
   assert.equal(body.match(/SendInput\(/g)?.length, 1);
   assert.doesNotMatch(body, /Sleep|Clipboard/);
 });
+
+test("persistent worker compatibility guard matches the server version", async () => {
+  const { MCP_VERSION } = await import("../../src/version.js");
+  const bootstrap = code("_bootstrap.ps1");
+  assert.ok(bootstrap.includes('$env:CC_MCP_VERSION -ne "' + MCP_VERSION + '"'));
+  assert.ok(bootstrap.includes('$global:CC_HELPER_VERSION -ne "' + MCP_VERSION + '"'));
+  assert.ok(bootstrap.includes('$global:CC_HELPER_VERSION = "' + MCP_VERSION + '"'));
+  assert.match(bootstrap, /Fail "BACKEND_ERROR" "MCP version mismatch/);
+});

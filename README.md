@@ -299,3 +299,13 @@ can contain private data and may be passed to the configured model.
 Use a blank Notepad document for the first action. Ask OpenCode to observe,
 type a short test string and request a preview of monitor 0. Verify the
 text visually. Use an image-capable model for screenshot reasoning.
+
+### Reconnecting after an in-place update
+
+Stop the OpenCode process that owns the MCP connection before rebuilding.
+Starting another chat can leave the same server and its compiled PowerShell
+workers running. Restart the owning host after the build. A successful
+check-wsl run tests a separate, fresh server. In the live OpenCode session,
+check that type exposes transport and window_list and observe both work
+before sending any input. If the schema is still old, check the project's
+MCP configuration for an override pointing to a different checkout.

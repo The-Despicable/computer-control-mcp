@@ -11,6 +11,9 @@ const transport = new StdioClientTransport({
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
+  console.log("Fresh WSL server", client.getServerVersion());
+  if (!tools.some(t => t.name === "type" && t.inputSchema.properties?.transport))
+    throw new Error("Missing type.transport. Check the launcher path and rebuild the checkout.");
   if (!tools.some(t => t.name === "click" && t.inputSchema.properties?.preview))
     throw new Error("Expected the 1.1 preview schema");
   const frame = await client.callTool({ name: "observe", arguments: {

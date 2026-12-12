@@ -1,3 +1,4 @@
+import { MCP_VERSION } from "./version.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TOOLS } from "./tools/index.js";
 import { errorResult } from "./core/result.js";
@@ -6,7 +7,7 @@ import { withMutationLock, logTiming } from "./core/util.js";
 import type { Ctx } from "./deps.js";
 
 export function createServer(ctx: Ctx): McpServer {
-  const server = new McpServer({ name: "computer-control", version: "1.1.0" });
+  const server = new McpServer({ name: "computer-control", version: MCP_VERSION });
   for (const tool of TOOLS) {
     server.registerTool(tool.name, {
       title: tool.title,
