@@ -83,3 +83,16 @@ test("read_text.ps1 enforces HWND+PID identity before and records it after the r
   assert.match(s, /start_pid\s*=\s*\$startPid/);
   assert.match(s, /end_pid\s*=\s*\$endPid/);
 });
+
+test("every desktop helper pins a checked per-monitor thread context", () => {
+  for (const name of ["capture", "input", "state", "windows", "window_info", "focus", "read_text", "ocr", "perception"]) {
+    assert.match(code(name + ".ps1"), /\[W\]::EnsurePhysicalPixels\(\)/);
+  }
+  assert.match(code("_win32.ps1"), /AreDpiAwarenessContextsEqual\(GetThreadDpiAwarenessContext\(\), pmv2\)/);
+});
+
+test("direct typing performs one SendInput without fixed sleeps", () => {
+  const body = code("_win32.ps1").split("string SendUnicode")[1].split("string SendChord")[0];
+  assert.equal(body.match(/SendInput\(/g)?.length, 1);
+  assert.doesNotMatch(body, /Sleep|Clipboard/);
+});

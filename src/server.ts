@@ -6,7 +6,7 @@ import { withMutationLock, logTiming } from "./core/util.js";
 import type { Ctx } from "./deps.js";
 
 export function createServer(ctx: Ctx): McpServer {
-  const server = new McpServer({ name: "computer-control", version: "1.0.0" });
+  const server = new McpServer({ name: "computer-control", version: "1.1.0" });
   for (const tool of TOOLS) {
     server.registerTool(tool.name, {
       title: tool.title,

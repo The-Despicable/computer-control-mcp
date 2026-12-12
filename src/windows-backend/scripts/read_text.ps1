@@ -10,7 +10,7 @@
 # can never be returned as a successful read of the original target.
 . "$PSScriptRoot\_bootstrap.ps1"
 try {
-  [void][W]::SetProcessDPIAware()
+  [W]::EnsurePhysicalPixels()
   $req = Read-McpRequest
   $max = [int]$req.max_chars
   if ($max -le 0) { $max = 4000 }

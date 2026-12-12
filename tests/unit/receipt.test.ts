@@ -91,3 +91,23 @@ test("window_focus unknown hwnd -> REJECTED", async () => {
   assert.equal((env.error as { code: string }).code, "WINDOW_NOT_FOUND");
   assert.equal(backend.focusCalls.length, 0);
 });
+
+test("Windows Terminal uses Unicode for a long single line without a second dispatch", async () => {
+  const { ctx, backend } = ctxWith();
+  backend.live.foreground!.process = "WindowsTerminal";
+  const result = await withObs(typeTool, ctx, { text: "A".repeat(4000) });
+  assert.equal(result.delivery_verified, false);
+  assert.equal(backend.inputCalls.length, 1);
+  assert.equal((backend.inputCalls[0] as { transport: string }).transport, "unicode");
+});
+
+test("explicit Unicode works for other hosts and rejects terminal control keys", async () => {
+  const { ctx, backend } = ctxWith();
+  await withObs(typeTool, ctx, { text: "hello", transport: "unicode" });
+  assert.equal((backend.inputCalls[0] as { transport: string }).transport, "unicode");
+  for (const text of ["x\ny", "a\tb"]) {
+    const r = await withObs(typeTool, ctx, { text, transport: "unicode" });
+    assert.equal(r.status, "REJECTED");
+  }
+  assert.equal(backend.inputCalls.length, 1);
+});

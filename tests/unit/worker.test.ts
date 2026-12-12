@@ -124,3 +124,14 @@ test("lane isolation: a slow perception op does NOT starve a control op", async 
     assert.ok(controlMs < 250, `control op waited ${controlMs}ms behind perception`);
   } finally { await pool.close(); }
 });
+
+test("typing progress leaves timeout armed and preserves uncertain dispatch", async () => {
+  const pool = makePool();
+  try {
+    await assert.rejects(pool.run("partial", {}), (err: unknown) => toToolError(err).dispatch === "post");
+    await assert.rejects(pool.run("stage", {}, 200), (err: unknown) => {
+      const e = toToolError(err);
+      return e.dispatch === "post" && e.message.includes("clipboard_read");
+    });
+  } finally { await pool.close(); }
+});

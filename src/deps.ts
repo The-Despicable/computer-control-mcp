@@ -74,7 +74,7 @@ export interface PerceiveRequest {
 export type InputAction =
   | { action: "click"; x: number; y: number; button: "left" | "right" | "middle"; count: 1 | 2 }
   | { action: "scroll"; direction: "up" | "down"; amount: number; x?: number; y?: number }
-  | { action: "type"; text: string }
+  | { action: "type"; text: string; transport: "clipboard" | "unicode" }
   | { action: "keys"; keys: Array<{ vk: number; ext: boolean }> }
   | { action: "drag"; from: { x: number; y: number }; to: { x: number; y: number }; button: "left" | "right" | "middle"; duration_ms: number };
 

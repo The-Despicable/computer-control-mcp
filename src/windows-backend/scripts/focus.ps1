@@ -1,6 +1,6 @@
 . "$PSScriptRoot\_bootstrap.ps1"
 try {
-  [void][W]::SetProcessDPIAware()
+  [W]::EnsurePhysicalPixels()
   $req = Read-McpRequest
   if (-not $req.hwnd) { Fail "INVALID_ARGUMENT" "hwnd is required" }
   $tFocus = [System.Diagnostics.Stopwatch]::StartNew()

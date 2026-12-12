@@ -97,10 +97,29 @@ evaluation, and the PowerShell matcher compiles patterns with a hard .NET
 
 ## Typing transports
 
-`type` prefers clipboard paste (atomic; prior clipboard saved and restored) and
-falls back to direct Unicode `SendInput` when the clipboard is unavailable. The
-result reports `transport: "clipboard" | "unicode"`. `type` can never express a
-shortcut — control characters are rejected; use `key_press` for keys/chords.
+Single-line Windows Terminal, OpenConsole and conhost requests use direct
+Unicode by default. For an unrecognized host, select `transport: "unicode"`
+explicitly. Clipboard mode uses Ctrl+V and best-effort restoration. It remains
+the default for other apps and for tabs or line breaks. Unicode mode rejects
+tabs and newlines to avoid sending terminal control keys. Never paste multiline
+commands into a live shell unless you intend them to run.
+
+A confirmed dispatch does not verify the application accepted the text.
+Test in a blank OpenCode composer using a fresh observation, without Enter:
+
+```json
+{"screen_id":"<fresh ID>","text":"MCP test 123","transport":"unicode","preview":{"target":{"monitor":0}}}
+```
+
+Check the actual field before submitting. If UNCERTAIN, inspect the composer
+and do not replay automatically. Persistent worker timeouts include the last
+reported stage when available. Stage frames contain no typed text.
+
+From WSL run `node scripts/check-wsl.mjs --geometry` after building. Keep
+display settings fixed. The check compares virtual desktop and monitor
+rectangles across control and capture calls with input disabled. Compare
+virtual_screen, not the resized JPEG dimensions. All desktop helpers require
+per-monitor V2 awareness. A mismatch still blocks input.
 
 ## PowerShell execution
 
@@ -199,3 +218,84 @@ tree, not the MCP.
 `npm run build` · `npm test` (unit suite) · `npm run gate:b` · `npm run gate:c` ·
 `npm run gate:d` · `npm run gate:e`. Report NOT RUN with reason for anything the
 environment cannot execute.
+
+## 1.1 desktop feedback
+
+After confirmed input, use the returned `screen_id` for the next action.
+The original binding is available as `input_screen_id`. By default the new
+binding has no image and supports desktop or monitor coordinates.
+
+For a visual check in the same MCP call, add `preview` to click, scroll,
+drag, type or key_press. Example click arguments for an existing image binding:
+
+```json
+{
+  "screen_id": "<latest image ID>",
+  "space": "image",
+  "x": 320,
+  "y": 240,
+  "preview": { "target": { "monitor": 0 }, "max_dimension": 1280, "quality": 70 }
+}
+```
+
+Choose a target explicitly using the same forms as observe. A small desktop
+rectangle limits transfer and exposure. Window captures show visible pixels,
+including any overlapping windows. The preview adds capture time inside the
+mutation lock but saves a client round trip. A successful preview supplies
+the new image binding and metadata under `preview`. If capture fails after
+confirmation, call observe separately. Never replay input due to a failed
+preview. An immediate frame can precede animation or loading completion.
+
+JPEG previews default to 1280 pixels on the long edge and quality 70.
+JPEG captures at quality 70 or below use bilinear resizing. Prefer PNG
+for fine text. For short visual waits, wait_for_change accepts poll_ms
+down to 50 (default 500). Faster polling costs additional desktop captures.
+
+### Measuring capture latency on Windows
+
+Run `npm ci`, `npm test`, then `node tests/scripts/bench-screen.mjs`
+on an interactive Windows desktop with static, non-sensitive content.
+The read-only benchmark interleaves three profiles, excludes one warm-up
+per profile and prints median and p95 MCP capture times and mean encoded
+image bytes. It does not measure application response or model latency.
+
+## OpenCode in WSL controlling the Windows desktop
+
+Keep OpenCode, Git and the build in WSL. The launcher starts Windows
+Node.js over WSL interop with a translated entry path. Windows PowerShell
+workers stay in the interactive Windows session. Communication uses local
+stdio with no listener. This targets the Windows desktop, including visible
+WSLg windows. Running npm start under Linux Node alone cannot drive Windows.
+
+Install Node.js on both sides (18.19 or later, preferably a supported LTS).
+From the repository in WSL, run:
+
+```bash
+npm ci
+npm test
+node scripts/check-wsl.mjs
+```
+
+The check requests one JPEG of monitor 0 with input disabled and prints
+metadata only. Keep the desktop unlocked. If Windows Node is installed in
+a custom location, set COMPUTER_CONTROL_WINDOWS_NODE to the absolute WSL
+path ending in /node.exe for both the check and OpenCode. If Windows blocks
+UNC paths, build the checkout under /mnt/c/Users/<user>/ instead.
+
+For the OpenCode v2 CLI, save the absolute launcher path, then register
+the server in the trusted project where you want desktop access:
+
+```bash
+launcher="$PWD/scripts/wsl.sh"
+cd /path/to/trusted/project
+opencode mcp add computer-control --env COMPUTER_CONTROL_INPUT_ENABLED=true -- bash "$launcher"
+opencode mcp list
+```
+
+Omit the --env pair to start observe-only. To limit input, add another
+--env COMPUTER_CONTROL_ALLOWED_PIDS=12345 before the double dash, replacing
+12345 with the Windows target PID. Input acts on the real desktop. Screenshots
+can contain private data and may be passed to the configured model.
+Use a blank Notepad document for the first action. Ask OpenCode to observe,
+type a short test string and request a preview of monitor 0. Verify the
+text visually. Use an image-capable model for screenshot reasoning.

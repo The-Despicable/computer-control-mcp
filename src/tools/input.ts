@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { observe, ObserveArgs } from "./observation.js";
 import { okResult } from "../core/result.js";
 import { fail } from "../core/errors.js";
 import { resolvePoint } from "../core/geometry.js";
@@ -41,9 +42,35 @@ export function expectation(obs: Observation) {
   };
 }
 
+const preview = z.object({
+  target: ObserveArgs.shape.target.removeDefault(),
+  max_dimension: z.number().int().min(64).max(1924).default(1280),
+  quality: ObserveArgs.shape.quality.default(70),
+}).strict().optional().describe("Return a JPEG of the requested desktop area after confirmed input. Use its new screen_id for image coordinates.");
+
+async function finish(ctx: Ctx, request: z.infer<typeof preview>, ...args: Parameters<typeof mutationSuccess>) {
+  const result = mutationSuccess(...args);
+  if (!request) return result;
+  // A failed read must never turn confirmed input into a retryable action.
+  try {
+    const frame = await observe.handler(ctx, { ...request, format: "jpeg" });
+    const image = frame.content.find(item => item.type === "image");
+    if (image?.type !== "image" || !("screen_id" in frame.structuredContent)) throw new Error("missing preview");
+    return okResult(args[0], {
+      ...result.structuredContent, preview: frame.structuredContent,
+      screen_id: frame.structuredContent.screen_id,
+    }, image);
+  } catch {
+    return okResult(args[0], { ...result.structuredContent, preview: {
+      ok: false, hint: "Input confirmed. Call observe to refresh the image. Do not repeat input.",
+    } });
+  }
+}
+
 const SPACE = z.enum(["image", "desktop", "monitor"]);
 
 const ClickArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   x: z.number(),
   y: z.number(),
@@ -54,16 +81,20 @@ const ClickArgs = z.object({
 });
 
 const TypeArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   text: z.string().min(1).max(4000),
+  transport: z.enum(["auto", "unicode", "clipboard"]).default("auto"),
 });
 
 const KeyPressArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   keys: z.string().min(1).max(120),
 });
 
 const ScrollArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   direction: z.enum(["up", "down"]),
   amount: z.number().int().min(1).max(50).default(3),
@@ -81,6 +112,7 @@ const PointArgs = z.object({
 });
 
 const DragArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   from: PointArgs,
   to: PointArgs,
@@ -108,7 +140,7 @@ export const click: ToolDef = {
       const pt = resolvePoint({ space: a.space, x: a.x, y: a.y, monitor: a.monitor }, obs);
       const r = await ctx.backend.input({ action: "click", x: pt.x, y: pt.y, button: a.button, count: a.count, expect: expectation(obs) });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("click", receipt, { at: pt, button: a.button, count: a.count, screen_id: post.screen_id });
+      return finish(ctx, a.preview, "click", receipt, { at: pt, button: a.button, count: a.count, screen_id: post.screen_id });
     } catch (e) { mutationFailure(e, receipt); }
   },
 };
@@ -117,11 +149,8 @@ export const type: ToolDef = {
   name: "type",
   title: "Type text",
   description:
-    "Type literal text into the current foreground control. Preferred transport is clipboard paste " +
-    "(atomic delivery; prior clipboard saved and restored, reported as clipboard_restored); if the clipboard " +
-    "is unavailable the backend falls back to direct Unicode input and reports transport='unicode'. " +
-    "Control characters are rejected — this tool can NEVER express keyboard shortcuts; use key_press for " +
-    "keys/chords. Newlines (\\n) and tabs (\\t) are honored. Returns a mutation receipt.",
+    "Type literal text. Auto uses direct Unicode for single-line Windows Terminal input and clipboard " +
+    "elsewhere. For newlines or tabs use clipboard. Confirmation means dispatch only. Verify the composer before submitting.",
   shape: TypeArgs.shape,
   async handler(ctx: Ctx, raw: unknown) {
     const a = parseToolArgs(TypeArgs, raw);
@@ -130,12 +159,19 @@ export const type: ToolDef = {
       const obs = bindMutation(ctx, a.screen_id);
       noteBinding(receipt, obs);
       assertTypableText(a.text);
-      const r = await ctx.backend.input({ action: "type", text: a.text, expect: expectation(obs) });
+      const terminal = /^(WindowsTerminal(?:Preview)?|OpenConsole|conhost)(?:\.exe)?$/i.test(obs.foreground?.process ?? "");
+      const multiline = /[\r\n\t]/.test(a.text);
+      const transport = a.transport === "auto"
+        ? (terminal && !multiline ? "unicode" : "clipboard") : a.transport;
+      if (transport === "unicode" && multiline)
+        fail("INVALID_ARGUMENT", "use clipboard for tabs or line breaks to avoid sending Enter or Tab keys");
+      const r = await ctx.backend.input({ action: "type", text: a.text, transport, expect: expectation(obs) });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("type", receipt, {
+      return finish(ctx, a.preview, "type", receipt, {
         typed_chars: a.text.length,
         clipboard_restored: r.clipboard_restored ?? true,
-        transport: r.transport ?? "clipboard",
+        transport: r.transport ?? transport,
+        delivery_verified: false,
         screen_id: post.screen_id,
       });
     } catch (e) { mutationFailure(e, receipt); }
@@ -163,7 +199,7 @@ export const keyPress: ToolDef = {
         expect: expectation(obs),
       });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("key_press", receipt, { keys: a.keys, sent: chord.map(k => k.vk), screen_id: post.screen_id });
+      return finish(ctx, a.preview, "key_press", receipt, { keys: a.keys, sent: chord.map(k => k.vk), screen_id: post.screen_id });
     } catch (e) { mutationFailure(e, receipt); }
   },
 };
@@ -195,7 +231,7 @@ export const scroll: ToolDef = {
         expect: expectation(obs),
       });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("scroll", receipt, { direction: a.direction, amount: a.amount, at: pt ?? "cursor", screen_id: post.screen_id });
+      return finish(ctx, a.preview, "scroll", receipt, { direction: a.direction, amount: a.amount, at: pt ?? "cursor", screen_id: post.screen_id });
     } catch (e) { mutationFailure(e, receipt); }
   },
 };
@@ -222,7 +258,7 @@ export const drag: ToolDef = {
         expect: expectation(obs),
       });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("drag", receipt, { from, to, button: a.button, duration_ms: a.duration_ms, screen_id: post.screen_id });
+      return finish(ctx, a.preview, "drag", receipt, { from, to, button: a.button, duration_ms: a.duration_ms, screen_id: post.screen_id });
     } catch (e) { mutationFailure(e, receipt); }
   },
 };

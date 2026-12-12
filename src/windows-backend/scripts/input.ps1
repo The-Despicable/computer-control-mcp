@@ -5,13 +5,21 @@ function Test-OnMonitors([int]$x, [int]$y, $monitors) {
   }
   return $false
 }
+function Write-TypeStage([string]$stage) {
+  if (-not $global:CC_WORKER) { return }
+  $frame = ConvertTo-Json -InputObject @{ id = $id; stage = $stage } -Compress
+  [Console]::Out.WriteLine("###RES###" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($frame)))
+  [Console]::Out.Flush()
+}
+$typingStarted = $false
 try {
-  [void][W]::SetProcessDPIAware()
+  [W]::EnsurePhysicalPixels()
   $req = Read-McpRequest
 
   # MutationGateState only: foreground HWND + virtual screen + monitor hash.
   # No process/cursor work on the gate path.
   $tGate = [System.Diagnostics.Stopwatch]::StartNew()
+  if ($req.action -eq "type") { Write-TypeStage "gate" }
   $gate = Get-MutationGateState
   $gateMs = $tGate.ElapsedMilliseconds
 
@@ -25,7 +33,7 @@ try {
     if ($ev) {
       if ([int]$ev.x -ne [int]$gate.virtual_screen.x -or [int]$ev.y -ne [int]$gate.virtual_screen.y -or
           [int]$ev.w -ne [int]$gate.virtual_screen.w -or [int]$ev.h -ne [int]$gate.virtual_screen.h) {
-        Fail "STALE_SCREEN" "display geometry changed since the observation; input NOT sent"
+        Fail "STALE_SCREEN" "expected $($ev.w)x$($ev.h) at $($ev.x),$($ev.y), actual $($gate.virtual_screen.w)x$($gate.virtual_screen.h) at $($gate.virtual_screen.x),$($gate.virtual_screen.y); input NOT sent"
       }
     }
     if ($req.expect.monitors_hash) {
@@ -73,26 +81,39 @@ try {
       } else { $r = [W]::ScrollAt($null, $null, $delta) }
     }
     "type" {
-      Add-Type -AssemblyName System.Windows.Forms
-      $transport = "clipboard"
-      $oldClip = $null
-      try { $oldClip = [System.Windows.Forms.Clipboard]::GetDataObject() } catch { $oldClip = $null }
-      $clipOk = $true
-      try { [System.Windows.Forms.Clipboard]::SetText([string]$req.text) } catch { $clipOk = $false }
-      if ($clipOk) {
-        $r = [W]::SendChord([long[]]@(0x11, 0x56), [bool[]]@($false, $false))
-        if ($r -ne "ok") {
-          $transport = "unicode"
-          $r = [W]::SendUnicode([string]$req.text)
-        }
-      } else {
-        $transport = "unicode"
+      $transport = [string]$req.transport
+      if ($transport -eq "unicode") {
+        if ([string]$req.text -match "[\r\n\t]") { Fail "INVALID_ARGUMENT" "Unicode mode requires single-line text" }
+        Write-TypeStage "unicode_dispatch"
+        if ([W]::GetForegroundWindow().ToInt64() -ne $expectedHwnd) { Fail "FOREGROUND_CHANGED" "focus changed before typing" }
+        $typingStarted = $true
         $r = [W]::SendUnicode([string]$req.text)
+      } else {
+        $transport = "clipboard"
+        Write-TypeStage "clipboard_init"
+        Add-Type -AssemblyName System.Windows.Forms
+        # Never overwrite a clipboard that we could not read, or replay a partial chord.
+        Write-TypeStage "clipboard_read"
+        $oldClip = [System.Windows.Forms.Clipboard]::GetDataObject()
+        Write-TypeStage "clipboard_write"
+        [System.Windows.Forms.Clipboard]::SetText([string]$req.text)
+        $sequence = [W]::GetClipboardSequenceNumber()
+        try {
+          Write-TypeStage "paste_dispatch"
+          if ([W]::GetForegroundWindow().ToInt64() -ne $expectedHwnd) { throw "focus changed before paste" }
+          $typingStarted = $true
+          $r = [W]::SendChord([long[]]@(0x11, 0x56), [bool[]]@($false, $false))
+          Start-Sleep -Milliseconds 100
+        } finally {
+          try {
+            Write-TypeStage "clipboard_restore"
+            if ([W]::GetClipboardSequenceNumber() -ne $sequence) { $clipRestored = $false }
+            elseif ($null -ne $oldClip) { [System.Windows.Forms.Clipboard]::SetDataObject($oldClip, $true) }
+            else { [System.Windows.Forms.Clipboard]::Clear() }
+          } catch { $clipRestored = $false }
+        }
       }
-      try {
-        if ($null -ne $oldClip) { [System.Windows.Forms.Clipboard]::SetDataObject($oldClip) | Out-Null }
-        else { [System.Windows.Forms.Clipboard]::Clear() }
-      } catch { $clipRestored = $false }
+      if ($r -ne "ok") { Fail "INPUT_UNCERTAIN" "typing failed: $r" }
     }
     "keys" {
       $vks = @(); $ext = @()
@@ -109,8 +130,9 @@ try {
   if ($settle -gt 0) { Start-Sleep -Milliseconds $settle }
 
   $tPost = [System.Diagnostics.Stopwatch]::StartNew()
+  if ($typingStarted) { Write-TypeStage "post_state" }
   $post = Get-UiState
   $postMs = $tPost.ElapsedMilliseconds
   Write-McpResult @{ ok = $true; data = @{ state = $post; clipboard_restored = $clipRestored; transport = $transport
     timing = @{ gate_ms = $gateMs; inject_ms = $injectMs; post_ms = $postMs } } }
-} catch { if ($null -eq $global:CC_RESULT) { Fail "BACKEND_ERROR" $_.Exception.Message } else { throw } }
+} catch { if ($typingStarted -and $null -eq $global:CC_RESULT) { Fail "INPUT_UNCERTAIN" $_.Exception.Message }; if ($null -eq $global:CC_RESULT) { Fail "BACKEND_ERROR" $_.Exception.Message } else { throw } }

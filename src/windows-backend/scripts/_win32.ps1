@@ -22,7 +22,16 @@ public static class W {
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
   public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, ref RECT rect, IntPtr lParam);
 
-  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] static extern IntPtr GetThreadDpiAwarenessContext();
+  [DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
+  public static void EnsurePhysicalPixels() {
+    // Reassert on every request, including reused workers after UIA or Forms.
+    IntPtr pmv2 = new IntPtr(-4);
+    if (SetThreadDpiAwarenessContext(pmv2) == IntPtr.Zero ||
+        !AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), pmv2))
+      throw new InvalidOperationException("Cannot establish per-monitor V2 desktop coordinates");
+  }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
@@ -207,36 +216,16 @@ public static class W {
     var u = new INPUT[] { Mouse(0, 0, up, 0) };
     return SendInput(1, u, IS) == 1 ? "ok" : "send_failed";
   }
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   public static string SendUnicode(string text) {
-    const uint U = 0x0004u, KU = 0x0002u;
-    string t = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
-    // Segments keep VK_Enter keystrokes out of Unicode batches: Win11 XAML
-    // RichEdit (Notepad) deterministically corrupts Unicode chars arriving in
-    // the same SendInput batch as (or closely after) an Enter keystroke
-    // (empirical Gate D finding; timing-only tweaks did not fix it).
-    var segments = new List<List<INPUT>>();
-    var cur = new List<INPUT>();
-    foreach (char c in t) {
-      if (c == '\n') {
-        if (cur.Count > 0) { segments.Add(cur); cur = new List<INPUT>(); }
-        var e = new List<INPUT>(); e.Add(Key(0x0D, 0, 0)); e.Add(Key(0x0D, 0, KU));
-        segments.Add(e);
-      }
-      else if (c == '\t') { cur.Add(Key(0x09, 0, 0)); cur.Add(Key(0x09, 0, KU)); }
-      else { cur.Add(Key(0, c, U)); cur.Add(Key(0, c, U | KU)); }
+    // Send the UTF-16 sequence in one transaction, including surrogate pairs.
+    var events = new INPUT[text.Length * 2];
+    for (int i = 0; i < text.Length; i++) {
+      events[2*i] = Key(0, text[i], 0x0004u);
+      events[2*i+1] = Key(0, text[i], 0x0006u);
     }
-    if (cur.Count > 0) { segments.Add(cur); }
-    Thread.Sleep(200);
-    foreach (var seg in segments) {
-      for (int i = 0; i < seg.Count; i += 16) {
-        int n = Math.Min(16, seg.Count - i);
-        var chunk = seg.GetRange(i, n).ToArray();
-        if (SendInput((uint)n, chunk, IS) != (uint)n) return "send_failed";
-        Thread.Sleep(100);
-      }
-      Thread.Sleep(150);
-    }
-    return "ok";
+    uint sent = SendInput((uint)events.Length, events, IS);
+    return sent == events.Length ? "ok" : "unicode events inserted " + sent + "/" + events.Length;
   }
   public static string SendChord(long[] vks, bool[] ext) {
     const uint KU = 0x0002u, EX = 0x0001u;

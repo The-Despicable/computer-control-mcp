@@ -54,6 +54,9 @@ async function main() {
     try { await backend.close(); } catch { /* best effort */ }
     process.exit(0);
   };
+  // A WSL client may close stdio without delivering a Windows signal.
+  process.stdin.once("end", () => void shutdown("stdin EOF"));
+  if (process.stdin.readableEnded) void shutdown("stdin EOF");
   process.once("SIGINT", () => void shutdown("SIGINT"));
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
 }

@@ -18,6 +18,8 @@ rl.on("line", (line: string) => {
     return;
   }
   const s = req.script ?? "";
+  if (s === "stage") { send({ id: req.id, stage: "clipboard_read" }); return; }
+  if (s === "partial") { send({ id: req.id, ok: false, error: { code: "INPUT_UNCERTAIN", message: "partial" } }); return; }
   if (s === "hang") return; // never answer -> caller timeout
   if (s === "crash") process.exit(7);
   if (s === "delay") {

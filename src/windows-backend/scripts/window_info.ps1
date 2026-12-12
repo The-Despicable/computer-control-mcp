@@ -4,7 +4,7 @@
 # cache, so it cannot become stale authorization state.
 . "$PSScriptRoot\_bootstrap.ps1"
 try {
-  [void][W]::SetProcessDPIAware()
+  [W]::EnsurePhysicalPixels()
   $t = [System.Diagnostics.Stopwatch]::StartNew()
   $req = Read-McpRequest
   $h = [long]$req.hwnd
