@@ -84,6 +84,7 @@ const TypeArgs = z.object({
   preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   text: z.string().min(1).max(4000),
+  transport: z.enum(["auto", "unicode", "clipboard"]).default("auto"),
 });
 
 const KeyPressArgs = z.object({
@@ -148,11 +149,8 @@ export const type: ToolDef = {
   name: "type",
   title: "Type text",
   description:
-    "Type literal text into the current foreground control. Preferred transport is clipboard paste " +
-    "(atomic delivery; prior clipboard saved and restored, reported as clipboard_restored); if the clipboard " +
-    "is unavailable the backend falls back to direct Unicode input and reports transport='unicode'. " +
-    "Control characters are rejected — this tool can NEVER express keyboard shortcuts; use key_press for " +
-    "keys/chords. Newlines (\\n) and tabs (\\t) are honored. Returns a mutation receipt.",
+    "Type literal text. Auto uses direct Unicode for single-line Windows Terminal input and clipboard " +
+    "elsewhere. For newlines or tabs use clipboard. Confirmation means dispatch only. Verify the composer before submitting.",
   shape: TypeArgs.shape,
   async handler(ctx: Ctx, raw: unknown) {
     const a = parseToolArgs(TypeArgs, raw);
@@ -161,12 +159,19 @@ export const type: ToolDef = {
       const obs = bindMutation(ctx, a.screen_id);
       noteBinding(receipt, obs);
       assertTypableText(a.text);
-      const r = await ctx.backend.input({ action: "type", text: a.text, expect: expectation(obs) });
+      const terminal = /^(WindowsTerminal(?:Preview)?|OpenConsole|conhost)(?:\.exe)?$/i.test(obs.foreground?.process ?? "");
+      const multiline = /[\r\n\t]/.test(a.text);
+      const transport = a.transport === "auto"
+        ? (terminal && !multiline ? "unicode" : "clipboard") : a.transport;
+      if (transport === "unicode" && multiline)
+        fail("INVALID_ARGUMENT", "use clipboard for tabs or line breaks to avoid sending Enter or Tab keys");
+      const r = await ctx.backend.input({ action: "type", text: a.text, transport, expect: expectation(obs) });
       const post = ctx.store.addBinding(r.state);
       return finish(ctx, a.preview, "type", receipt, {
         typed_chars: a.text.length,
         clipboard_restored: r.clipboard_restored ?? true,
-        transport: r.transport ?? "clipboard",
+        transport: r.transport ?? transport,
+        delivery_verified: false,
         screen_id: post.screen_id,
       });
     } catch (e) { mutationFailure(e, receipt); }

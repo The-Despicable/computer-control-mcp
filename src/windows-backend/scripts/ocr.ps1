@@ -46,7 +46,7 @@ function Get-RegionPng([int]$x, [int]$y, [int]$w, [int]$h) {
 }
 
 try {
-  [void][W]::SetProcessDPIAware()
+  [W]::EnsurePhysicalPixels()
   $req = Read-McpRequest
   $x = [int]$req.x; $y = [int]$req.y; $w = [int]$req.w; $h = [int]$req.h
   if ($w -le 0 -or $h -le 0) { Fail "INVALID_ARGUMENT" "tile must have positive width/height" }

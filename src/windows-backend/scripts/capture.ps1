@@ -13,7 +13,7 @@ function Get-Thumbprint($bmp) {
   [Convert]::ToBase64String($bytes)
 }
 try {
-  [void][W]::SetProcessDPIAware()
+  [W]::EnsurePhysicalPixels()
   $req = Read-McpRequest
   $tState = [System.Diagnostics.Stopwatch]::StartNew()
   $state = Get-UiState

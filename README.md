@@ -97,10 +97,29 @@ evaluation, and the PowerShell matcher compiles patterns with a hard .NET
 
 ## Typing transports
 
-`type` prefers clipboard paste (atomic; prior clipboard saved and restored) and
-falls back to direct Unicode `SendInput` when the clipboard is unavailable. The
-result reports `transport: "clipboard" | "unicode"`. `type` can never express a
-shortcut — control characters are rejected; use `key_press` for keys/chords.
+Single-line Windows Terminal, OpenConsole and conhost requests use direct
+Unicode by default. For an unrecognized host, select `transport: "unicode"`
+explicitly. Clipboard mode uses Ctrl+V and best-effort restoration. It remains
+the default for other apps and for tabs or line breaks. Unicode mode rejects
+tabs and newlines to avoid sending terminal control keys. Never paste multiline
+commands into a live shell unless you intend them to run.
+
+A confirmed dispatch does not verify the application accepted the text.
+Test in a blank OpenCode composer using a fresh observation, without Enter:
+
+```json
+{"screen_id":"<fresh ID>","text":"MCP test 123","transport":"unicode","preview":{"target":{"monitor":0}}}
+```
+
+Check the actual field before submitting. If UNCERTAIN, inspect the composer
+and do not replay automatically. Persistent worker timeouts include the last
+reported stage when available. Stage frames contain no typed text.
+
+From WSL run `node scripts/check-wsl.mjs --geometry` after building. Keep
+display settings fixed. The check compares virtual desktop and monitor
+rectangles across control and capture calls with input disabled. Compare
+virtual_screen, not the resized JPEG dimensions. All desktop helpers require
+per-monitor V2 awareness. A mismatch still blocks input.
 
 ## PowerShell execution
 

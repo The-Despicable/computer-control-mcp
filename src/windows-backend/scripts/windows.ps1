@@ -1,6 +1,6 @@
 . "$PSScriptRoot\_bootstrap.ps1"
 try {
-  [void][W]::SetProcessDPIAware()
+  [W]::EnsurePhysicalPixels()
   $tState = [System.Diagnostics.Stopwatch]::StartNew()
   $state = Get-UiState
   $stateMs = $tState.ElapsedMilliseconds

@@ -11,7 +11,7 @@ function Test-OcrAvailable {
 # ocr.ps1 + per-tile tiling, so tiling/truncation semantics are testable and
 # the 2D-tiling bug that silently dropped lower rows cannot recur here.
 try {
-  [void][W]::SetProcessDPIAware()
+  [W]::EnsurePhysicalPixels()
   $req = Read-McpRequest
   $tState = [System.Diagnostics.Stopwatch]::StartNew()
   $state = Get-UiState

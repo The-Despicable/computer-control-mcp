@@ -90,7 +90,9 @@ export function psRun<T>(script: string, req: unknown, timeoutMs: number): Promi
       if (!isPsOk<T>(json)) {
         const raw = psErrorOf(json);
         const code2 = normalizePsCode(String(raw?.code ?? "BACKEND_ERROR"));
-        return reject(new ToolError(code2, String(raw?.message ?? "backend error"), raw?.data));
+        const error = new ToolError(code2, String(raw?.message ?? "backend error"), raw?.data);
+        if (raw?.code === "INPUT_UNCERTAIN") error.dispatch = "post";
+        return reject(error);
       }
       resolve(json.data);
     }));

@@ -55,6 +55,7 @@ interface Pending {
   timer: NodeJS.Timeout;
   script: string;
   dispatched: boolean;
+  stage?: string;
 }
 
 export class PsWorker {
@@ -107,7 +108,7 @@ export class PsWorker {
 
   private onLine(line: string): void {
     if (!line.startsWith(RES_MARK)) return;
-    let msg: { id?: string; ok?: boolean; data?: unknown; error?: { code?: string; message?: string; data?: unknown } };
+    let msg: { stage?: string; id?: string; ok?: boolean; data?: unknown; error?: { code?: string; message?: string; data?: unknown } };
     try {
       msg = JSON.parse(Buffer.from(line.slice(RES_MARK.length).trim(), "base64").toString("utf8"));
     } catch {
@@ -116,13 +117,17 @@ export class PsWorker {
     }
     const p = msg.id ? this.pending.get(msg.id) : undefined;
     if (!p) return;
+    if (typeof msg.stage === "string" && msg.ok === undefined) {
+      p.stage = msg.stage;
+      return; // Progress does not extend the request deadline.
+    }
     clearTimeout(p.timer);
     this.pending.delete(msg.id as string);
     if (msg.ok) {
       p.resolve(msg.data);
     } else {
       const raw = msg.error ?? {};
-      p.reject(this.makeError(String(raw.code ?? "BACKEND_ERROR"), String(raw.message ?? "backend error"), "pre", p.script));
+      p.reject(this.makeError(String(raw.code ?? "BACKEND_ERROR"), String(raw.message ?? "backend error"), raw.code === "INPUT_UNCERTAIN" ? "post" : "pre", p.script));
     }
   }
 
@@ -150,12 +155,13 @@ export class PsWorker {
     const id = `ps-${this.child.pid ?? "x"}-${++this.seq}`;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
+        const stage = this.pending.get(id)?.stage;
         this.pending.delete(id);
         // Mark dead FIRST so the lane cannot hand this worker to another caller
         // before its 'exit' event arrives, then kill it so it cannot answer late.
         this.alive = false;
         this.kill();
-        reject(this.makeError("BACKEND_ERROR", `${script} timed out after ${timeoutMs}ms`, "post", script, "transport_timeout_after_dispatch"));
+        reject(this.makeError("BACKEND_ERROR", `${script} timed out after ${timeoutMs}ms${stage ? " at " + stage : ""}`, "post", script, "transport_timeout_after_dispatch"));
       }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer, script, dispatched: false });
       const frame = REQ_MARK + Buffer.from(JSON.stringify({ id, script, payload }), "utf8").toString("base64") + "\n";
