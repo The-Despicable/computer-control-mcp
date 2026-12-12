@@ -55,7 +55,11 @@ try {
     $iw = [Math]::Max(1, [int][Math]::Round($w * $f)); $ih = [Math]::Max(1, [int][Math]::Round($h * $f))
     $small = New-Object System.Drawing.Bitmap($iw, $ih)
     $g2 = [System.Drawing.Graphics]::FromImage($small)
-    $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    if ($req.format -eq "jpeg" -and $req.quality -le 70) {
+      $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::Bilinear
+    } else {
+      $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    }
     $g2.DrawImage($bmp, 0, 0, $iw, $ih); $g2.Dispose(); $bmp.Dispose(); $bmp = $small
     $scale = $iw / [double]$w
   }
@@ -73,9 +77,9 @@ try {
       $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
       $q = 80; if ($req.quality) { $q = [int]$req.quality }
       $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]$q)
-      $bmp.Save($ms, $codec[0], $ep)
+      try { $bmp.Save($ms, $codec[0], $ep) } finally { $ep.Dispose() }
     } else { $format = "png"; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png) }
-    $shotB64 = [Convert]::ToBase64String($ms.ToArray()); $ms.Dispose()
+    $shotB64 = [Convert]::ToBase64String($ms.GetBuffer(), 0, [int]$ms.Length); $ms.Dispose()
   }
   $bmp.Dispose()
   $encMs = $tEnc.ElapsedMilliseconds

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { observe, ObserveArgs } from "./observation.js";
 import { okResult } from "../core/result.js";
 import { fail } from "../core/errors.js";
 import { resolvePoint } from "../core/geometry.js";
@@ -41,9 +42,35 @@ export function expectation(obs: Observation) {
   };
 }
 
+const preview = z.object({
+  target: ObserveArgs.shape.target.removeDefault(),
+  max_dimension: z.number().int().min(64).max(1924).default(1280),
+  quality: ObserveArgs.shape.quality.default(70),
+}).strict().optional().describe("Return a JPEG of the requested desktop area after confirmed input. Use its new screen_id for image coordinates.");
+
+async function finish(ctx: Ctx, request: z.infer<typeof preview>, ...args: Parameters<typeof mutationSuccess>) {
+  const result = mutationSuccess(...args);
+  if (!request) return result;
+  // A failed read must never turn confirmed input into a retryable action.
+  try {
+    const frame = await observe.handler(ctx, { ...request, format: "jpeg" });
+    const image = frame.content.find(item => item.type === "image");
+    if (image?.type !== "image" || !("screen_id" in frame.structuredContent)) throw new Error("missing preview");
+    return okResult(args[0], {
+      ...result.structuredContent, preview: frame.structuredContent,
+      screen_id: frame.structuredContent.screen_id,
+    }, image);
+  } catch {
+    return okResult(args[0], { ...result.structuredContent, preview: {
+      ok: false, hint: "Input confirmed. Call observe to refresh the image. Do not repeat input.",
+    } });
+  }
+}
+
 const SPACE = z.enum(["image", "desktop", "monitor"]);
 
 const ClickArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   x: z.number(),
   y: z.number(),
@@ -54,16 +81,19 @@ const ClickArgs = z.object({
 });
 
 const TypeArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   text: z.string().min(1).max(4000),
 });
 
 const KeyPressArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   keys: z.string().min(1).max(120),
 });
 
 const ScrollArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   direction: z.enum(["up", "down"]),
   amount: z.number().int().min(1).max(50).default(3),
@@ -81,6 +111,7 @@ const PointArgs = z.object({
 });
 
 const DragArgs = z.object({
+  preview,
   screen_id: z.string().min(1).optional().describe("REQUIRED: screen_id from a recent observation"),
   from: PointArgs,
   to: PointArgs,
@@ -108,7 +139,7 @@ export const click: ToolDef = {
       const pt = resolvePoint({ space: a.space, x: a.x, y: a.y, monitor: a.monitor }, obs);
       const r = await ctx.backend.input({ action: "click", x: pt.x, y: pt.y, button: a.button, count: a.count, expect: expectation(obs) });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("click", receipt, { at: pt, button: a.button, count: a.count, screen_id: post.screen_id });
+      return finish(ctx, a.preview, "click", receipt, { at: pt, button: a.button, count: a.count, screen_id: post.screen_id });
     } catch (e) { mutationFailure(e, receipt); }
   },
 };
@@ -132,7 +163,7 @@ export const type: ToolDef = {
       assertTypableText(a.text);
       const r = await ctx.backend.input({ action: "type", text: a.text, expect: expectation(obs) });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("type", receipt, {
+      return finish(ctx, a.preview, "type", receipt, {
         typed_chars: a.text.length,
         clipboard_restored: r.clipboard_restored ?? true,
         transport: r.transport ?? "clipboard",
@@ -163,7 +194,7 @@ export const keyPress: ToolDef = {
         expect: expectation(obs),
       });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("key_press", receipt, { keys: a.keys, sent: chord.map(k => k.vk), screen_id: post.screen_id });
+      return finish(ctx, a.preview, "key_press", receipt, { keys: a.keys, sent: chord.map(k => k.vk), screen_id: post.screen_id });
     } catch (e) { mutationFailure(e, receipt); }
   },
 };
@@ -195,7 +226,7 @@ export const scroll: ToolDef = {
         expect: expectation(obs),
       });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("scroll", receipt, { direction: a.direction, amount: a.amount, at: pt ?? "cursor", screen_id: post.screen_id });
+      return finish(ctx, a.preview, "scroll", receipt, { direction: a.direction, amount: a.amount, at: pt ?? "cursor", screen_id: post.screen_id });
     } catch (e) { mutationFailure(e, receipt); }
   },
 };
@@ -222,7 +253,7 @@ export const drag: ToolDef = {
         expect: expectation(obs),
       });
       const post = ctx.store.addBinding(r.state);
-      return mutationSuccess("drag", receipt, { from, to, button: a.button, duration_ms: a.duration_ms, screen_id: post.screen_id });
+      return finish(ctx, a.preview, "drag", receipt, { from, to, button: a.button, duration_ms: a.duration_ms, screen_id: post.screen_id });
     } catch (e) { mutationFailure(e, receipt); }
   },
 };

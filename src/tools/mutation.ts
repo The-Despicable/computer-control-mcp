@@ -18,7 +18,7 @@ export function noteBinding(receipt: MutationReceipt, obs: Observation): void {
 
 /** Successful mutation result: CONFIRMED plus the receipt fields. */
 export function mutationSuccess(tool: string, receipt: MutationReceipt, data: Record<string, unknown>): ToolOkResult {
-  return okResult(tool, { ...data, ...confirmedReceipt(receipt) });
+  return okResult(tool, { ...confirmedReceipt(receipt), ...data, input_screen_id: receipt.screen_id });
 }
 
 /**

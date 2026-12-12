@@ -32,6 +32,7 @@ export interface GeometryBinding {
   width?: number; height?: number;
   origin: { x: number; y: number };
   scale: number;
+  region?: Rect;
   monitors: Monitor[];
   virtual_screen: Rect;
 }
@@ -49,7 +50,15 @@ export function resolvePoint(a: ClickSpaceInput, obs: GeometryBinding): { x: num
     const w = obs.width as number, h = obs.height as number;
     if (!Number.isFinite(a.x) || !Number.isFinite(a.y) || a.x < 0 || a.y < 0 || a.x >= w || a.y >= h)
       fail("INVALID_COORDINATE", `point (${a.x},${a.y}) is outside the captured image (${w}x${h})`);
-    return imageToDesktop(a.x, a.y, obs);
+    // The two resized dimensions are rounded independently by GDI+.
+    const p = obs.region ? {
+      x: obs.origin.x + Math.round(a.x * obs.region.w / w),
+      y: obs.origin.y + Math.round(a.y * obs.region.h / h),
+    } : imageToDesktop(a.x, a.y, obs);
+    if ((obs.region && !pointInRect(p.x, p.y, obs.region)) ||
+        !obs.monitors.some(m => pointInRect(p.x, p.y, m)))
+      fail("INVALID_COORDINATE", "image point maps outside the capture or into a monitor gap");
+    return p;
   }
   if (a.space === "monitor") {
     const m = obs.monitors.find(mm => mm.index === a.monitor);
@@ -63,7 +72,7 @@ export function resolvePoint(a: ClickSpaceInput, obs: GeometryBinding): { x: num
   // desktop space: must be on an actual monitor — dead space between monitors is rejected.
   if (!Number.isFinite(a.x) || !Number.isFinite(a.y))
     fail("INVALID_COORDINATE", `non-finite desktop point (${a.x},${a.y})`);
-  const onMonitor = obs.monitors.some(m => pointInRect(a.x, a.y, m));
+  const onMonitor = obs.monitors.some(m => pointInRect(a.x, a.y, m) && pointInRect(Math.round(a.x), Math.round(a.y), m));
   if (!onMonitor) fail("INVALID_COORDINATE",
     `desktop point (${a.x},${a.y}) is not on any monitor`, { virtual_screen: obs.virtual_screen, monitors: obs.monitors },
     "re-observe and use a valid target point");

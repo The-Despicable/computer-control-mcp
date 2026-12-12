@@ -6,7 +6,7 @@ import { parseToolArgs } from "./args.js";
 import type { ToolDef } from "./index.js";
 import { beginMutation, noteBinding, mutationSuccess, mutationFailure } from "./mutation.js";
 
-const ObserveArgs = z.object({
+export const ObserveArgs = z.object({
   target: z.union([
     z.literal("screen"),
     z.object({ monitor: z.number().int().min(0) }),
@@ -40,7 +40,7 @@ export const observe: ToolDef = {
       max_dimension: a.max_dimension || 0, thumbprint_only: false,
     });
     if (!cap.screenshot_b64) fail("BACKEND_ERROR", "capture produced no image");
-    const bytes = Math.floor(((cap.screenshot_b64 as string).length) * 0.75);
+    const bytes = Buffer.byteLength(cap.screenshot_b64 as string, "base64");
     if (bytes > ctx.policy.maxImageBytes)
       fail("ACTION_FAILED", `screenshot too large (${(bytes / 1048576).toFixed(1)} MB > limit)`,
         { bytes, limit_bytes: ctx.policy.maxImageBytes },
@@ -55,7 +55,7 @@ export const observe: ToolDef = {
     const meta = {
       screen_id: obs.screen_id, seq: obs.seq,
       timestamp: cap.timestamp, timestamp_iso: new Date(cap.timestamp).toISOString(),
-      image: { width: cap.width, height: cap.height, format: cap.format, scale: cap.scale, origin: cap.origin },
+      image: { width: cap.width, height: cap.height, format: cap.format, bytes, scale: cap.scale, origin: cap.origin },
       region: cap.region, monitors: cap.monitors, virtual_screen: cap.virtual_screen,
       foreground: cap.foreground, cursor: cap.cursor,
       max_observation_age_ms: ctx.policy.maxObservationAgeMs,

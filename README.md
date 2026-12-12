@@ -199,3 +199,43 @@ tree, not the MCP.
 `npm run build` · `npm test` (unit suite) · `npm run gate:b` · `npm run gate:c` ·
 `npm run gate:d` · `npm run gate:e`. Report NOT RUN with reason for anything the
 environment cannot execute.
+
+## 1.1 desktop feedback
+
+After confirmed input, use the returned `screen_id` for the next action.
+The original binding is available as `input_screen_id`. By default the new
+binding has no image and supports desktop or monitor coordinates.
+
+For a visual check in the same MCP call, add `preview` to click, scroll,
+drag, type or key_press. Example click arguments for an existing image binding:
+
+```json
+{
+  "screen_id": "<latest image ID>",
+  "space": "image",
+  "x": 320,
+  "y": 240,
+  "preview": { "target": { "monitor": 0 }, "max_dimension": 1280, "quality": 70 }
+}
+```
+
+Choose a target explicitly using the same forms as observe. A small desktop
+rectangle limits transfer and exposure. Window captures show visible pixels,
+including any overlapping windows. The preview adds capture time inside the
+mutation lock but saves a client round trip. A successful preview supplies
+the new image binding and metadata under `preview`. If capture fails after
+confirmation, call observe separately. Never replay input due to a failed
+preview. An immediate frame can precede animation or loading completion.
+
+JPEG previews default to 1280 pixels on the long edge and quality 70.
+JPEG captures at quality 70 or below use bilinear resizing. Prefer PNG
+for fine text. For short visual waits, wait_for_change accepts poll_ms
+down to 50 (default 500). Faster polling costs additional desktop captures.
+
+### Measuring capture latency on Windows
+
+Run `npm ci`, `npm test`, then `node tests/scripts/bench-screen.mjs`
+on an interactive Windows desktop with static, non-sensitive content.
+The read-only benchmark interleaves three profiles, excludes one warm-up
+per profile and prints median and p95 MCP capture times and mean encoded
+image bytes. It does not measure application response or model latency.

@@ -1,6 +1,6 @@
 {
   "name": "computer-control-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Windows-first computer-control MCP server (observe/act/wait with safety bindings)",
@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node dist/src/index.js",
-    "test": "npm run build && node --test dist/tests/unit/",
+    "test": "npm run build && node scripts/test.mjs",
     "gate:b": "npm run build && node tests/scripts/gate-b-observe.mjs",
     "gate:c": "npm run build && node tests/scripts/gate-c-negative.mjs",
     "gate:d": "npm run build && node tests/scripts/gate-d-notepad.mjs",

@@ -26,7 +26,7 @@ const WaitForTextArgs = z.object({
 const WaitForChangeArgs = z.object({
   screen_id: z.string().optional(),
   timeout_ms: z.number().int().min(250).max(60000).default(10000),
-  poll_ms: z.number().int().min(200).max(2000).default(500),
+  poll_ms: z.number().int().min(50).max(2000).default(500),
   threshold: z.number().min(0.01).max(0.9).default(0.1),
   settle_ms: z.number().int().min(0).max(5000).default(0),
 });
@@ -112,6 +112,7 @@ export const waitForChange: ToolDef = {
       const fgChanged = (cap.foreground?.hwnd ?? 0) !== (baseline.foreground?.hwnd ?? 0);
       const geoChanged = !rectsEqual(cap.virtual_screen, baseline.virtual_screen);
       if (lastDist > a.threshold || fgChanged || geoChanged) {
+        let latest = cap;
         let settled = true;
         if (a.settle_ms > 0) {
           settled = false;
@@ -119,14 +120,17 @@ export const waitForChange: ToolDef = {
           let prev = Buffer.from(cap.thumbprint_b64, "base64");
           const step = Math.min(250, a.poll_ms);
           while (Date.now() < settleDeadline) {
-            await sleep(step);
+            await sleep(Math.min(step, Math.max(0, settleDeadline - Date.now())));
             const c2 = await ctx.backend.capture({ target: baseline.region, thumbprint_only: true });
             const cur = Buffer.from(c2.thumbprint_b64, "base64");
-            if (thumbprintDistance(prev, cur) <= a.threshold) { settled = true; break; }
+            const stable = latest.foreground?.hwnd === c2.foreground?.hwnd &&
+              rectsEqual(latest.virtual_screen, c2.virtual_screen) && thumbprintDistance(prev, cur) <= a.threshold;
+            latest = c2;
+            if (stable) { settled = true; break; }
             prev = cur;
           }
         }
-        const obs = ctx.store.addBinding(cap, { thumbprint: Buffer.from(cap.thumbprint_b64, "base64") });
+        const obs = ctx.store.addBinding(latest, { region: latest.region, thumbprint: Buffer.from(latest.thumbprint_b64, "base64") });
         return okResult("wait_for_change", {
           changed: true, after_ms: a.timeout_ms - Math.max(0, deadline - Date.now()),
           thumbprint_distance: Math.round(lastDist * 1000) / 1000,
