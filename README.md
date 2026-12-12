@@ -239,3 +239,44 @@ on an interactive Windows desktop with static, non-sensitive content.
 The read-only benchmark interleaves three profiles, excludes one warm-up
 per profile and prints median and p95 MCP capture times and mean encoded
 image bytes. It does not measure application response or model latency.
+
+## OpenCode in WSL controlling the Windows desktop
+
+Keep OpenCode, Git and the build in WSL. The launcher starts Windows
+Node.js over WSL interop with a translated entry path. Windows PowerShell
+workers stay in the interactive Windows session. Communication uses local
+stdio with no listener. This targets the Windows desktop, including visible
+WSLg windows. Running npm start under Linux Node alone cannot drive Windows.
+
+Install Node.js on both sides (18.19 or later, preferably a supported LTS).
+From the repository in WSL, run:
+
+```bash
+npm ci
+npm test
+node scripts/check-wsl.mjs
+```
+
+The check requests one JPEG of monitor 0 with input disabled and prints
+metadata only. Keep the desktop unlocked. If Windows Node is installed in
+a custom location, set COMPUTER_CONTROL_WINDOWS_NODE to the absolute WSL
+path ending in /node.exe for both the check and OpenCode. If Windows blocks
+UNC paths, build the checkout under /mnt/c/Users/<user>/ instead.
+
+For the OpenCode v2 CLI, save the absolute launcher path, then register
+the server in the trusted project where you want desktop access:
+
+```bash
+launcher="$PWD/scripts/wsl.sh"
+cd /path/to/trusted/project
+opencode mcp add computer-control --env COMPUTER_CONTROL_INPUT_ENABLED=true -- bash "$launcher"
+opencode mcp list
+```
+
+Omit the --env pair to start observe-only. To limit input, add another
+--env COMPUTER_CONTROL_ALLOWED_PIDS=12345 before the double dash, replacing
+12345 with the Windows target PID. Input acts on the real desktop. Screenshots
+can contain private data and may be passed to the configured model.
+Use a blank Notepad document for the first action. Ask OpenCode to observe,
+type a short test string and request a preview of monitor 0. Verify the
+text visually. Use an image-capable model for screenshot reasoning.
